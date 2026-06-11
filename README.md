@@ -1,6 +1,6 @@
 # barforge
 
-A customizable low-timeframe backtest engine with a realistic order lifecycle
+A customizable backtest engine with a order lifecycle
 (market / limit / stop), fully custom strategies, and **lookahead-free
 multi-timeframe** support. Built as a more customizable alternative to
 `backtesting.py`, and shipped with an adversarial test suite that *proves* the
