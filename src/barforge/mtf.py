@@ -1,4 +1,4 @@
-"""Lookahead-free higher-timeframe alignment for the lowtf engine.
+"""Lookahead-free higher-timeframe alignment for the barforge engine.
 
 `align_higher_tf` reindexes a higher-TF OHLCV frame onto the execution frame's
 index so that the row at exec-bar `t` holds the most recent htf bar that is

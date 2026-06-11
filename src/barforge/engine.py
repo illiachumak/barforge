@@ -2,7 +2,7 @@
 
 Lifecycle per trade:  signal -> order placement -> fill (or cancel) -> exit.
 
-Unlike research/engine.py (decide & fill at Close[i]), this engine separates the
+Unlike a simpler decide-and-fill-at-close engine, this one separates the
 decision bar from the execution bar and models maker/taker fees, queue position
 (strict trade-through for limits/TP), stop-gap fills, TTL cancels, and optional
 1m sub-bar replay to resolve same-bar SL/TP ambiguity exactly.
@@ -28,7 +28,8 @@ import pandas as pd
 
 from .types import Side
 
-# Fee table (Binance USDT-perp). Maker = resting limit; taker = market/stop/SL.
+# Representative perp-futures fees (maker = resting limit; taker = market/stop/SL).
+# Adjust MAKER_FEE/TAKER_FEE/SLIPPAGE for your venue.
 MAKER_FEE = 0.0002
 TAKER_FEE = 0.0005
 SLIPPAGE = 0.0003          # taker-only price slippage (fraction of price)

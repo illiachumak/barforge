@@ -1,4 +1,4 @@
-"""Metrics for the lowtf engine.
+"""Metrics for the barforge engine.
 
 summarize(trades, risk_pct, stats=None) -> dict. Trades close sequentially (one
 position at a time) so the exit-ordered compounded equity curve is exact.
