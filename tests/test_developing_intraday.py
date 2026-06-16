@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from barforge.developing import run_developing_htf_backtest
 from barforge.indicators import ema
@@ -84,3 +85,53 @@ def test_intraday_entry_and_exit_within_one_htf_bucket():
     assert tr["exit_bar"] == 6            # TP hit later the SAME day
     assert tr["exit_reason"] == "tp"
     assert tr["side"] == Side.LONG
+
+
+def test_funding_is_applied_on_developing_engine():
+    """The funding= parameter plumbs through to _close on the LTF timeline:
+    funding accrued over (entry_time, exit_time] must show up as a non-zero
+    funding_R on the resulting trade. Same single-trade setup as above."""
+    df = _frame([
+        [100, 100.5, 99.5, 100], [100, 100.5, 99.5, 100],
+        [100, 100.5, 99.5, 100], [100, 100.5, 99.5, 100],
+        [100, 100.2, 99.8, 100],   # LTF idx 4 (day2 open): signal here
+        [100, 100.3, 99.9, 100],   # LTF idx 5: market fills at open=100
+        [100, 106.0, 99.9, 105],   # LTF idx 6: high 106 -> TP at 104 trades through
+        [105, 105.2, 104.8, 105],  # LTF idx 7
+    ])
+
+    class FireAt:
+        risk_pct = 0.01
+        t = -1
+        def prepare(self, H, ctx):
+            self.t += 1
+        def on_bar(self, i):
+            if self.t == 4:
+                return {"side": Side.LONG, "type": "market", "price": None,
+                        "sl": 98.0, "tp": 104.0, "ttl_bars": 1}
+            return None
+
+    # Sanity: no funding -> funding_R is exactly 0.
+    base_trades, _ = run_developing_htf_backtest(df, "1d", FireAt())
+    assert base_trades[0]["funding_R"] == 0.0
+
+    # entry at LTF bar 5, exit at LTF bar 6: a row stamped at the exit time is
+    # included by the (entry_time, exit_time] convention -> non-zero funding_R.
+    entry_t = df.index[5]
+    exit_t = df.index[6]
+    funding = pd.Series([0.001, 0.001],
+                        index=pd.DatetimeIndex([entry_t, exit_t], tz="UTC"),
+                        name="fundingRate")
+    trades_f, _ = run_developing_htf_backtest(df, "1d", FireAt(), funding=funding)
+    tr = trades_f[0]
+    assert tr["entry_bar"] == 5 and tr["exit_bar"] == 6
+    # _close stores funding_R = sign * sum_fr * ... ; for a LONG with a positive
+    # funding rate that is positive, and net R subtracts it (R = gross-fee-funding).
+    assert tr["funding_R"] != 0.0
+    assert tr["funding_R"] > 0.0
+    # exactly one funding row falls in (entry_time, exit_time]: the one at exit_t.
+    base = base_trades[0]
+    one_row = 0.001 * tr["entry"] / abs(tr["entry"] - tr["init_sl"]) * (0.01 * 100.0)
+    assert tr["funding_R"] == pytest.approx(one_row, rel=1e-9)
+    # net R is reduced by exactly the funding charge vs the no-funding run.
+    assert tr["R"] == pytest.approx(base["R"] - tr["funding_R"], rel=1e-9)
