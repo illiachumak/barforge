@@ -55,8 +55,11 @@ def run_developing_htf_backtest(df_ltf: pd.DataFrame, htf_rule: str, strategy,
       feature_window: int | None      trailing HTF bars passed to features()/
                                       prepare() (default 300; None = full history).
     If features is absent the engine calls prepare(H, ctx) each LTF step instead.
-    on_bar/manage are called with the index of the developing (last) row of the
-    view; trade records use the LTF bar index for signal/entry/exit/funding.
+    on_bar(i) and manage(i, pos) are BOTH called with i = the developing (last) row
+    index of the view (len(H) - 1), NOT the LTF bar index. Strategies must not use
+    this index to address LTF-length arrays; the engine records trades using the LTF
+    bar index internally (signal/entry/exit/funding). max_bars counts LTF bars (the
+    execution timeline), not HTF bars.
     """
     ctx = ctx or {}
     risk_pct = getattr(strategy, "risk_pct", 0.01)
@@ -76,6 +79,8 @@ def run_developing_htf_backtest(df_ltf: pd.DataFrame, htf_rule: str, strategy,
     l = df_ltf["Low"].to_numpy(); c = df_ltf["Close"].to_numpy()
     index = df_ltf.index
     n = len(df_ltf)
+    period = pd.Timedelta(pd.Series(index).diff().dropna().median()) \
+        if n >= 2 else pd.Timedelta("5min")
 
     f_idx = f_cum = None
     if funding is not None and len(funding):
@@ -170,7 +175,7 @@ def run_developing_htf_backtest(df_ltf: pd.DataFrame, htf_rule: str, strategy,
                     }
                     # entry-bar exit at LTF granularity (no finer sub-frame -> m1=None)
                     ebx = _entry_bar_exit(pos, otype, pending["price"], index[i],
-                                          pd.Timedelta("0ns"), None,
+                                          period, None,
                                           o[i], h[i], l[i], entry_bar_exit)
                     if ebx is not None:
                         xp_e, reason_e, maker_e = ebx
@@ -201,5 +206,6 @@ def run_developing_htf_backtest(df_ltf: pd.DataFrame, htf_rule: str, strategy,
         _close(pos, last, index[last], float(xp), "finalize", False,
                risk_pct, r_unit, f_idx, f_cum, closed)
 
+    # n_flipped stays 0: no sub-LTF replay here, so SL always wins an ambiguous bar.
     stats = {"n_cancelled": n_cancelled, "n_ambiguous": n_ambiguous, "n_flipped": 0}
     return closed, stats
